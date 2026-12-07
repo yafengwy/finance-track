@@ -313,6 +313,17 @@ button.nw-brk-r > .ms { font-size: 16px; color: var(--sub); margin-left: -4px; }
 .ru-list-btn { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ru-list-btn .ru-view { display: block; margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--accent); }
 .set-item .v { color: var(--sub); }
+/* Menu → Devices: every phone and browser signed in */
+.dev-row { align-items: center; padding: 10px 14px; }
+.dev-l { flex: 1; min-width: 0; cursor: pointer; }
+.dev-n { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dev-name { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 16px; font-weight: 600; text-align: left; }
+.dev-name .ms { font-size: 16px; color: var(--sub); }
+.dev-me { background: rgba(52,199,89,.15); color: #248A3D; }
+.dev-l .meta { margin-top: 3px; line-height: 1.35; }
+.dev-det { margin-top: 4px; word-break: break-word; }
+.dev-nw { white-space: nowrap; }
+.dev-row .pill-btn.small { flex: none; color: var(--text); background: var(--bg); border-color: transparent; font-weight: 600; }
 .set-item.hidden-cat { opacity: .45; }
 .center { display: flex; justify-content: center; padding: 8px 0; }
 .icon-edit { position: relative; border: 0; background: none; padding: 0; border-radius: 50%; }
@@ -737,7 +748,7 @@ body.duo-wide::before { display: none; }
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, getDocs, query, where, orderBy, writeBatch, updateDoc, setDoc, deleteDoc, deleteField,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, getDocs, getDocFromServer, query, where, orderBy, writeBatch, updateDoc, setDoc, deleteDoc, deleteField,
   arrayUnion, arrayRemove, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
@@ -868,11 +879,11 @@ const fns = getFunctions(fb);
 const call = (name) => httpsCallable(fns, name, { timeout: 540000 });
 
 const APP_NAME = 'Finance Track';
-const APP_VERSION = '27.6';
-const APP_BUILD = '202611212125'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
+const APP_VERSION = '27.7';
+const APP_BUILD = '202612071530'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
 const $ = (id) => document.getElementById(id);
 const S = {
-  user: null, cats: {}, accounts: {}, items: {}, labels: {}, filters: {}, rules: {}, txs: [], txById: {},
+  user: null, devices: {}, cats: {}, accounts: {}, items: {}, labels: {}, filters: {}, rules: {}, txs: [], txById: {},
   catsLoaded: false, rulesLoaded: false, txLoaded: false, seeding: false, applying: false, cached: {},
   expanded: new Set(), txFilter: 'all', unsub: [], loadAll: false, txUnsub: null, search: '',
   picker: null, pickOpen: new Set(), edit: null, sameMerchant: true,
@@ -1180,6 +1191,7 @@ function listen() {
   watch('rules', 'rules', () => { S.rulesLoaded = true; if (!S.cached.rules) mergeDupRules(); scheduleRules(); });
   watch('items', 'items');
   watch('meta', 'meta');
+  watch('devices', 'devices', devWatch);
   if (Object.keys(CARDS).some((c) => prevRange(rangeOf(getPeriod(c)))[0] < loadedSince())) S.loadAll = true;
   subscribeTx();
 }
@@ -1434,7 +1446,7 @@ window.addEventListener('hashchange', () => {
   if (left && left === drawerOrigin && MAIN.includes(route().name)) { drawerOrigin = null; openDrawer(); }
 });
 const MAIN = ['accounts', 'dash', 'tx'];
-const SUB_TITLES = { cats: 'Categories', labels: 'Labels', filters: 'Filters', rules: 'Automatic Rules', conns: 'Accounts', tbills: 'T-Bills & CDs' };
+const SUB_TITLES = { devices: 'Devices', cats: 'Categories', labels: 'Labels', filters: 'Filters', rules: 'Automatic Rules', conns: 'Accounts', tbills: 'T-Bills & CDs' };
 
 // ---------- render ----------
 function render() {
@@ -1443,7 +1455,7 @@ function render() {
   const r = route();
   const y = window.scrollY;
   const focusId = document.activeElement?.id; const caret = document.activeElement?.selectionStart;
-  const views = { dash: viewDash, tx: () => viewTx(r.params), cats: viewCats, cat: () => viewCat(r.id), labels: viewLabels, filters: viewFilters, rules: viewRules, tbills: viewTbills, conns: viewConns, conn: () => viewConn(r.id) };
+  const views = { dash: viewDash, tx: () => viewTx(r.params), cats: viewCats, cat: () => viewCat(r.id), labels: viewLabels, filters: viewFilters, rules: viewRules, tbills: viewTbills, conns: viewConns, conn: () => viewConn(r.id), devices: viewDevices };
   const main = !views[r.name] || MAIN.includes(r.name);
   const colScroll = S.lastRouteName === r.name ? [...document.querySelectorAll('.dash-col')].map((c) => c.scrollTop) : [];
   S.lastRouteName = r.name;
@@ -3293,6 +3305,145 @@ function viewRules() {
     ${list.length ? '<button class="pill-btn wide" data-act="run-rules">Apply rules to existing records</button>' : ''}</div>`;
 }
 
+// ---------- Devices (Menu → Devices) ----------
+// Every phone and browser signed in, like the camera app: a name for each, Sign out for one, Sign out all devices.
+// Each device keeps its own id (localStorage ftDev) and a doc devices/<id>. Signing a device out deletes its doc; that
+// device notices (its doc is gone on the server) and signs itself out. A device that signs in with the password
+// (not one that was already signed in when this came in, v27.7) tells Home Assistant (meta/ha.hook, set on the Devices page).
+const HOME_IP = '136.52.138.27'; // the home's own public IP (Google Fiber)
+const DEV_SAMSUNG = { S928: 'Galaxy S24 Ultra', S926: 'Galaxy S24+', S921: 'Galaxy S24', S938: 'Galaxy S25 Ultra', S936: 'Galaxy S25+', S931: 'Galaxy S25',
+  S918: 'Galaxy S23 Ultra', S916: 'Galaxy S23+', S911: 'Galaxy S23', F946: 'Galaxy Z Fold5', F956: 'Galaxy Z Fold6', F966: 'Galaxy Z Fold7',
+  F731: 'Galaxy Z Flip5', F741: 'Galaxy Z Flip6', F766: 'Galaxy Z Flip7' };
+function devId() {
+  let id = localStorage.getItem('ftDev');
+  if (!id) { id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem('ftDev', id); }
+  return id;
+}
+async function devInfo() {
+  const ua = navigator.userAgent; const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  let model = '';
+  try { const v = await navigator.userAgentData?.getHighEntropyValues?.(['model']); const m = (v?.model || '').trim(); const k = (m.match(/^SM-([A-Z]\d{3})/) || [])[1]; model = k && DEV_SAMSUNG[k] ? DEV_SAMSUNG[k] : m; } catch {}
+  // iPhone Duo: both its screens are much squarer than any other iPhone (cover 466×678, inside 669×869)
+  const sq = Math.min(screen.width, screen.height) / Math.max(screen.width, screen.height);
+  const dev = ipad ? 'iPad' : /iPhone/.test(ua) ? (sq >= 0.6 ? 'iPhone Duo' : 'iPhone') : /Android/.test(ua) ? (model || 'Android')
+    : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Computer';
+  const br = standalone ? 'Home Screen App' : /EdgiOS|Edg\//.test(ua) ? 'Edge' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const ver = (re) => (ua.match(re) || [])[1]?.replace(/_/g, '.');
+  const os = /iPhone|iPad/.test(ua) ? `iOS ${ver(/OS (\d+[_\d]*)/) || ''}` : ipad || /Macintosh/.test(ua) ? 'macOS' : /Android/.test(ua) ? `Android ${ver(/Android (\d+(?:\.\d+)?)/) || ''}` : /Windows/.test(ua) ? 'Windows' : '';
+  const bv = /CriOS|Chrome\//.test(ua) ? `Chrome ${ver(/(?:CriOS|Chrome)\/(\d+)/) || ''}` : /FxiOS|Firefox\//.test(ua) ? `Firefox ${ver(/(?:FxiOS|Firefox)\/(\d+)/) || ''}` : /Version\/(\d+)/.test(ua) ? `Safari ${ver(/Version\/(\d+(?:\.\d+)?)/)}` : '';
+  return { auto: `${dev} · ${br}`, sys: [os.trim(), bv.trim()].filter(Boolean).join(' · ') };
+}
+async function devIp() {
+  try {
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 5000);
+    const r = await fetch('https://api.ipify.org?format=json', { signal: ac.signal, cache: 'no-store' }); clearTimeout(t);
+    return (await r.json()).ip || '';
+  } catch { return ''; }
+}
+// Tell Home Assistant (its webhook, through Home Assistant Cloud). Sent as a form so no extra permission is needed;
+// Home Assistant reads it as trigger.data.
+async function devAlert(hook, d) {
+  if (!hook) return;
+  const where = !d.ip ? '' : d.ip === HOME_IP ? 'Home' : 'Outside';
+  const body = new URLSearchParams({ device: d.name || d.auto || '', auto: d.auto || '', sys: d.sys || '', ip: d.ip || '', where, email: S.user?.email || '', test: d.test || '' });
+  try { await fetch(hook, { method: 'POST', mode: 'no-cors', body }); } catch {}
+}
+async function devHello(fresh) {
+  if (!S.user) return;
+  const id = devId(); const ref = doc(db, 'devices', id);
+  let snap; try { snap = await getDocFromServer(ref); } catch { return; } // offline: try again next time the app comes back
+  if (!snap.exists() && localStorage.getItem('ftDevReg') === id) { devGone(); return; } // signed out from another device
+  S.devAt = Date.now();
+  const [info, ip] = await Promise.all([devInfo(), devIp()]);
+  const base = { ...info, email: S.user.email, last: serverTimestamp(), ...(ip ? { ip, where: ip === HOME_IP ? 'home' : 'out' } : {}) };
+  try {
+    if (snap.exists()) await updateDoc(ref, base);
+    else await setDoc(ref, { ...base, name: '', first: serverTimestamp() });
+    localStorage.setItem('ftDevReg', id);
+  } catch { return; }
+  if (!snap.exists() && fresh) {
+    let hook = ''; try { hook = (await getDocFromServer(doc(db, 'meta', 'ha'))).data()?.hook || ''; } catch {}
+    devAlert(hook, { ...info, ip });
+  }
+}
+// This device's doc was deleted on the server (Sign out from another device, or Sign out all devices)
+function devWatch(snap) {
+  const id = localStorage.getItem('ftDevReg');
+  if (id && !snap.metadata.fromCache && !S.devices[id] && !S.devLeaving) devGone();
+}
+async function devGone() {
+  if (S.devLeaving) return; S.devLeaving = true;
+  localStorage.removeItem('ftDevReg');
+  try { await signOut(auth); } finally { S.devLeaving = false; }
+  toast('Signed out from another device', 5000);
+}
+// Menu → Sign out on this device: remove it from the list too
+async function devSignOutHere() {
+  S.devLeaving = true;
+  const id = localStorage.getItem('ftDevReg');
+  try { if (id) await deleteDoc(doc(db, 'devices', id)); } catch {}
+  localStorage.removeItem('ftDevReg');
+  try { await signOut(auth); } finally { S.devLeaving = false; }
+}
+async function devSignOutAll() {
+  const me = localStorage.getItem('ftDevReg');
+  const ids = Object.keys(S.devices).filter((x) => x !== me);
+  const b = writeBatch(db); ids.forEach((x) => b.delete(doc(db, 'devices', x)));
+  try { await b.commit(); } catch (e) { toast('Could not sign out: ' + errMsg(e)); return; }
+  closeSheet(); await devSignOutHere();
+}
+function devMs(t) { return t?.toMillis ? t.toMillis() : Date.now(); } // a time still being saved counts as now
+function devAgo(t) {
+  const d = Math.max(0, Date.now() - devMs(t)) / 1000; const m = Math.floor(d / 60); const h = Math.floor(d / 3600); const days = Math.floor(d / 86400);
+  return d < 120 ? 'just now' : m < 60 ? `${m} min ago` : h < 24 ? `${h} ${h === 1 ? 'hr' : 'hrs'} ago` : days === 1 ? 'yesterday' : `${days} days ago`;
+}
+function devDay(t) {
+  const d = new Date(devMs(t)); const md = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
+}
+function viewDevices() {
+  const me = localStorage.getItem('ftDevReg');
+  const list = Object.values(S.devices).sort((a, b) => (b.id === me) - (a.id === me) || devMs(b.last) - devMs(a.last));
+  const row = (d) => {
+    const nw = (x) => `<span class="dev-nw">${x}</span>`; // each part stays on one line
+    const when = `${nw(`Last active ${devAgo(d.last)}`)} · ${nw(`First log in ${devDay(d.first)}`)}`;
+    const sub = d.name ? `${nw(esc(d.auto || ''))} · ${when}` : `${d.where === 'home' ? `${nw('Home')} · ` : d.where === 'out' ? `${nw('Outside')} · ` : ''}${when}`;
+    const open = S.devOpen === d.id;
+    const det = open ? `<div class="meta dev-det">${esc([d.sys, d.ip ? `IP ${d.ip}` : '', d.email].filter(Boolean).join(' · ') || 'No more details')}</div>` : '';
+    return `<div class="set-item dev-row"><div class="dev-l" data-act="dev-more" data-id="${esc(d.id)}">
+      <div class="dev-n"><button class="dev-name" data-act="dev-rename" data-id="${esc(d.id)}">${esc(d.name || d.auto || 'Device')}${icon('edit')}</button>${d.id === me ? '<span class="tag dev-me">This device</span>' : ''}</div>
+      <div class="meta">${sub} ${open ? '▾' : '▸'}</div>${det}</div>
+      ${d.id === me ? '' : `<button class="pill-btn small" data-act="dev-out" data-id="${esc(d.id)}">Sign out</button>`}</div>`;
+  };
+  const hook = S.meta?.ha?.hook;
+  return `<div class="page">
+    ${list.length ? `<div class="set-list">${list.map(row).join('')}</div>` : '<div class="empty">Loading…</div>'}
+    ${list.length ? '<button class="pill-btn danger wide" data-act="dev-all">Sign out all devices</button>' : ''}
+    <div class="set-list"><button class="set-item" data-act="dev-hook">${icon('notifications')}<span class="n">New device alert<div class="meta">Home Assistant</div></span><span class="v">${hook ? 'On' : 'Off'}</span>${icon('chevron_right')}</button></div></div>`;
+}
+function sheetDevName(id) {
+  const d = S.devices[id]; if (!d) return;
+  openSheet(`<h3>Device name</h3>
+    <div class="field"><label for="nm">Name</label><input class="input" id="nm" value="${esc(d.name || '')}" placeholder="${esc(d.auto || '')}" maxlength="40" autocomplete="off"></div>
+    <div class="meta" style="padding:0 4px">Leave empty to show ${esc(d.auto || 'the device type')}.</div>
+    ${saveBar('dev-save', 'Save', ` data-id="${esc(id)}"`)}`, { short: true });
+  focusNow('nm');
+}
+function sheetDevAll() {
+  const n = Object.keys(S.devices).length;
+  openSheet(`<h3>Sign out all ${n} devices?</h3>
+    <div class="meta" style="padding:0 4px 12px">Every phone and browser, this one too, has to sign in again.</div>
+    <button class="pill-btn danger wide" data-act="dev-all-go">Sign out all</button>`, { short: true });
+}
+function sheetDevHook() {
+  openSheet(`<h3>New device alert</h3>
+    <div class="meta" style="padding:0 4px 8px">When a phone or browser signs in to Finance Track with the password, Home Assistant sends a notification.</div>
+    <div class="field"><label for="hook">Home Assistant link</label><input class="input" id="hook" value="${esc(S.meta?.ha?.hook || '')}" placeholder="https://…/api/webhook/…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <button class="pill-btn wide" data-act="dev-hook-test">${icon('send')}Send test</button>
+    ${saveBar('dev-hook-save', 'Save')}`, { short: true });
+}
+
 // ---------- drawer & sheets ----------
 function openDrawer() {
   $('drawer').innerHTML = `<div class="scrim" data-act="close-drawer"></div><nav class="drawer" aria-label="Menu">
@@ -3303,6 +3454,7 @@ function openDrawer() {
     <a href="#/filters" data-act="drawer-link">${icon('filter_alt')}Filters</a>
     <a href="#/rules" data-act="drawer-link">${icon('bolt')}Automatic Rules</a>
     <a href="#/tbills" data-act="drawer-link">${icon('savings')}T-Bills & CDs${tbWarnAny()}</a>
+    <a href="#/devices" data-act="drawer-link">${icon('devices')}Devices</a>
     <div class="drawer-sep"></div>
     <button data-act="logout">${icon('logout')}Sign out</button>
     <button data-act="check-update">${icon('system_update')}Check for updates</button>
@@ -4473,9 +4625,28 @@ document.addEventListener('click', async (e) => {
   try {
     switch (act) {
       case 'drawer': openDrawer(); break;
+      case 'dev-more': S.devOpen = S.devOpen === id ? null : id; render(); break;
+      case 'dev-rename': sheetDevName(id); break;
+      case 'dev-save': {
+        const name = $('nm').value.trim().slice(0, 40);
+        await updateDoc(doc(db, 'devices', id), { name }); closeSheet(); break;
+      }
+      case 'dev-out': await deleteDoc(doc(db, 'devices', id)); toast('Signed out · That device has to sign in again'); break;
+      case 'dev-all': sheetDevAll(); break;
+      case 'dev-all-go': await devSignOutAll(); break;
+      case 'dev-hook': sheetDevHook(); break;
+      case 'dev-hook-save': {
+        const hook = $('hook').value.trim();
+        if (hook && !/^https:\/\/\S+$/.test(hook)) { toast('The link must start with https://'); return; }
+        await setDoc(doc(db, 'meta', 'ha'), { hook }, { merge: true }); closeSheet(); toast(hook ? 'New device alert on' : 'New device alert off'); break;
+      }
+      case 'dev-hook-test': {
+        const hook = $('hook').value.trim(); if (!/^https:\/\/\S+$/.test(hook)) { toast('Paste the Home Assistant link first'); return; }
+        await devAlert(hook, { ...(await devInfo()), ip: await devIp(), test: 'yes' }); toast('Test sent · Check your phone'); break;
+      }
       case 'close-drawer': closeDrawer(); break;
       case 'close-sheet': dismissSheet(); break;
-      case 'logout': closeDrawer(); await signOut(auth); break;
+      case 'logout': closeDrawer(); await devSignOutHere(); break;
       case 'sync': await doSync(id); break;
       case 'link': await openLink(null); break;
       case 'reconnect': await openLink(id); break;
@@ -4917,7 +5088,7 @@ async function checkUpdate(manual) {
     } else if (manual) toast(`You are on the latest version (${APP_VERSION})`);
   } catch { if (manual) toast('Could not check for updates'); }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(false); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkUpdate(false); if (S.user && Date.now() - (S.devAt || 0) > 5 * 60000) devHello(false); } });
 checkUpdate(false);
 
 // ---------- login ----------
@@ -4940,7 +5111,8 @@ function viewLogin() {
   });
   $('lf').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await signInWithEmailAndPassword(auth, $('em').value.trim(), $('pw').value); } catch { toast('Sign-in failed: check your email and password'); }
+    S.freshLogin = true; // this device signs in now: Home Assistant is told about it (Menu → Devices)
+    try { await signInWithEmailAndPassword(auth, $('em').value.trim(), $('pw').value); } catch { S.freshLogin = false; toast('Sign-in failed: check your email and password'); }
   });
 }
 
@@ -4948,6 +5120,7 @@ onAuthStateChanged(auth, (u) => {
   S.user = u;
   if (!u) { viewLogin(); return; }
   listen(); render();
+  const fresh = !!S.freshLogin; S.freshLogin = false; devHello(fresh);
   // Returning from an OAuth bank login (e.g. Chase): finish the Plaid connection
   const qs = new URLSearchParams(location.search);
   if (qs.has('oauth_state_id')) {
