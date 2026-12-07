@@ -879,8 +879,8 @@ const fns = getFunctions(fb);
 const call = (name) => httpsCallable(fns, name, { timeout: 540000 });
 
 const APP_NAME = 'Finance Track';
-const APP_VERSION = '27.7';
-const APP_BUILD = '202612071530'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
+const APP_VERSION = '27.8';
+const APP_BUILD = '202612071535'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
 const $ = (id) => document.getElementById(id);
 const S = {
   user: null, devices: {}, cats: {}, accounts: {}, items: {}, labels: {}, filters: {}, rules: {}, txs: [], txById: {},
@@ -3354,6 +3354,12 @@ async function devHello(fresh) {
   const id = devId(); const ref = doc(db, 'devices', id);
   let snap; try { snap = await getDocFromServer(ref); } catch { return; } // offline: try again next time the app comes back
   if (!snap.exists() && localStorage.getItem('ftDevReg') === id) { devGone(); return; } // signed out from another device
+  // Not on the list and not signed in just now: a device signed in from before the list existed. After Sign out all devices
+  // (meta/devs.allAt) it has to sign in again; before that it joins the list quietly.
+  if (!snap.exists() && !fresh) {
+    let allAt = null; try { allAt = (await getDocFromServer(doc(db, 'meta', 'devs'))).data()?.allAt; } catch { return; }
+    if (allAt) { devGone(); return; }
+  }
   S.devAt = Date.now();
   const [info, ip] = await Promise.all([devInfo(), devIp()]);
   const base = { ...info, email: S.user.email, last: serverTimestamp(), ...(ip ? { ip, where: ip === HOME_IP ? 'home' : 'out' } : {}) };
@@ -3390,6 +3396,7 @@ async function devSignOutAll() {
   const me = localStorage.getItem('ftDevReg');
   const ids = Object.keys(S.devices).filter((x) => x !== me);
   const b = writeBatch(db); ids.forEach((x) => b.delete(doc(db, 'devices', x)));
+  b.set(doc(db, 'meta', 'devs'), { allAt: serverTimestamp() }, { merge: true }); // devices not on the list yet are signed out too, when they next open
   try { await b.commit(); } catch (e) { toast('Could not sign out: ' + errMsg(e)); return; }
   closeSheet(); await devSignOutHere();
 }
@@ -3433,7 +3440,7 @@ function sheetDevName(id) {
 function sheetDevAll() {
   const n = Object.keys(S.devices).length;
   openSheet(`<h3>Sign out all ${n} devices?</h3>
-    <div class="meta" style="padding:0 4px 12px">Every phone and browser, this one too, has to sign in again.</div>
+    <div class="meta" style="padding:0 4px 12px">Every phone and browser, this one too, has to sign in again. Ones not on the list yet are signed out the next time they open.</div>
     <button class="pill-btn danger wide" data-act="dev-all-go">Sign out all</button>`, { short: true });
 }
 function sheetDevHook() {
