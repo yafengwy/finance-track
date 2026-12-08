@@ -313,6 +313,10 @@ button.nw-brk-r > .ms { font-size: 16px; color: var(--sub); margin-left: -4px; }
 .ru-list-btn { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ru-list-btn .ru-view { display: block; margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--accent); }
 .set-item .v { color: var(--sub); }
+/* Upcoming payments: Edit + fold arrow */
+.pay-tools { display: inline-flex; align-items: center; gap: 2px; }
+.pay-fold { position: relative; width: 32px; height: 32px; margin: -6px -6px -6px 0; }
+.pay-fold-bad { position: absolute; top: 2px; right: 2px; color: #E8590C; font-size: 12px; font-weight: 800; line-height: 1; }
 /* Menu → Crypto */
 .cry-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: -.2px; }
 .cry-line { gap: 10px; }
@@ -891,8 +895,8 @@ const fns = getFunctions(fb);
 const call = (name) => httpsCallable(fns, name, { timeout: 540000 });
 
 const APP_NAME = 'Finance Track';
-const APP_VERSION = '28.0';
-const APP_BUILD = '202612081330'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
+const APP_VERSION = '28.1';
+const APP_BUILD = '202612081400'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
 const $ = (id) => document.getElementById(id);
 const S = {
   user: null, devices: {}, crypto: {}, cats: {}, accounts: {}, items: {}, labels: {}, filters: {}, rules: {}, txs: [], txById: {},
@@ -2164,14 +2168,18 @@ function payCoverCD(p, d, open = tbOpen()) {
   return cds.length ? cds.reduce((a, b) => (b.maturity > a.maturity ? b : a)) : null;
 }
 function payCard() {
-  const rows = payPlan().map(({ p, d, cd, short }) => {
+  // Folded by default: the two nearest payments; the arrow next to Edit shows all (a "!" on it when a hidden one has no CD)
+  const plan = payPlan(); const open = !!S.payOpen; const shown = open ? plan : plan.slice(0, 2);
+  const hiddenBad = !open && plan.slice(2).some((x) => !x.cd || x.short > 0);
+  const fold = plan.length > 2 ? `<button class="icon-btn pay-fold" data-act="pay-fold" aria-label="${open ? 'Show fewer' : `Show all ${plan.length}`}" aria-expanded="${open}">${icon(open ? 'expand_less' : 'expand_more')}${hiddenBad ? '<span class="pay-fold-bad">!</span>' : ''}</button>` : '';
+  const rows = shown.map(({ p, d, cd, short }) => {
     // the bank is shown on the right, so the tag only names the date
     const st = !cd ? '<span class="pay-st no">! Nothing matures by then</span>'
       : short > 0 ? `<span class="pay-st no">! Short ${money(short)}</span>`
       : `<span class="pay-st ok">${icon('check')}CD matures ${payMD(cd.maturity)}</span>`;
     return `<div class="pay-row"><span class="pay-d num">${payMD(d)}</span><span class="pay-n">${esc(p.name)}</span><span class="pay-a num">${money(p.amount)}</span><span class="pay-s">${st}</span><span class="pay-b">${esc(bankShort(p.bank))}</span></div>`;
   }).join('');
-  return `<section class="card pay-card"><div class="row-between pay-head"><b>Upcoming payments</b><button class="link-btn" data-act="pay-list">${payItems().length ? 'Edit' : 'Add'}</button></div>
+  return `<section class="card pay-card"><div class="row-between pay-head"><b>Upcoming payments</b><span class="pay-tools"><button class="link-btn" data-act="pay-list">${payItems().length ? 'Edit' : 'Add'}</button>${fold}</span></div>
     ${rows || '<div class="meta pay-empty">Bills you need to keep cash for, like property tax or insurance.</div>'}</section>`;
 }
 function sheetPayList() {
@@ -3493,8 +3501,8 @@ function viewCrypto() {
   const warn = short.length ? `<div class="banner">${icon('error')}<div><div class="t">More sold than bought</div><div class="meta">${short.map((c) => `${esc(c.coin)} ${cryQty(c.short)}`).join(' · ')}. An older buy is missing.</div></div></div>` : '';
   const newBtn = `<button class="pill-btn small" data-act="cry-new">${icon('add')}New</button>`;
   if (WIDE.matches) {
-    return `<div class="page dash-page dash-cols tb-cols">${warn}
-      <div class="dash-col">${crySummary(coins)}${cryHoldings(coins)}</div>
+    return `<div class="page dash-page dash-cols">
+      <div class="dash-col">${warn}${crySummary(coins)}${cryHoldings(coins)}</div>
       <div class="dash-col"><div class="row-between tb-colhead"><span class="chip" aria-pressed="true">Trades ${cryList().length}</span>${newBtn}</div>${cryRecords(per)}</div></div>`;
   }
   const tab = S.cryTab === 'trades' ? 'trades' : 'hold';
@@ -4879,6 +4887,7 @@ document.addEventListener('click', async (e) => {
   try {
     switch (act) {
       case 'drawer': openDrawer(); break;
+      case 'pay-fold': S.payOpen = !S.payOpen; render(); break;
       case 'cry-tab': S.cryTab = el.dataset.v; render(); break;
       case 'cry-coin': S.cryCoin = el.dataset.v || null; if (S.cryCoin) S.cryTab = 'trades'; render(); break;
       case 'cry-new': S.cryDraft = null; sheetCryEdit(null); break;
