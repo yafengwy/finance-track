@@ -335,9 +335,11 @@ button.nw-brk-r > .ms { font-size: 16px; color: var(--sub); margin-left: -4px; }
 .cry-l1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cry-pl { font-size: 16px; font-weight: 650; margin: 4px 0 2px; }
 .cry-flow { display: grid; grid-template-columns: 1fr auto; row-gap: 8px; column-gap: 0; font-size: 15px; padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--line); }
-.cry-flow b { font-weight: 600; padding-left: 12px; } /* no column gap, so the line above the last row runs unbroken */
+.cry-flow b { font-weight: 600; padding-left: 12px; text-align: right; } /* no column gap, so the line above the last row runs unbroken */
 .cry-flow .cry-eq { padding-top: 8px; border-top: 1px solid var(--line); }
 .cry-rule { margin-top: 10px; line-height: 1.4; }
+.cry-big { display: flex; align-items: baseline; gap: 8px; }
+.cry-recsum { padding: 0 4px; margin: -4px 0 -4px; }
 .cry-side { flex-wrap: wrap; }
 .cry-side button { padding: 0 11px; }
 .cry-filters { margin: -10px 0 -6px; } /* closer to the header above (6px) and the card below (8px) */
@@ -911,8 +913,8 @@ const fns = getFunctions(fb);
 const call = (name) => httpsCallable(fns, name, { timeout: 540000 });
 
 const APP_NAME = 'Finance Track';
-const APP_VERSION = '28.5';
-const APP_BUILD = '202612081455'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
+const APP_VERSION = '28.6';
+const APP_BUILD = '202612081500'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
 const $ = (id) => document.getElementById(id);
 const S = {
   user: null, devices: {}, crypto: {}, cats: {}, accounts: {}, items: {}, labels: {}, filters: {}, rules: {}, txs: [], txById: {},
@@ -3522,9 +3524,7 @@ function crySummary(coins, per) {
   const at = Math.max(0, ...held.map((c) => S.cryPx[c.coin]?.at || 0));
   const ts = cryTrades(); const cnt = (side) => ts.filter((t) => t.side === side).length;
   const sum = (side, fn) => ts.filter((t) => t.side === side).reduce((n, t) => n + fn(t), 0);
-  const fees = ts.reduce((n, t) => n + cryFee(t), 0);
   const px = f.coin ? cryPx(f.coin) : null;
-  const heldTxt = held.map((c) => `${cryQty(c.held)} ${esc(c.coin)}`).join(' · ');
   const line = (k, n, v, cls = '') => `<span class="${cls}">${k}${n != null ? ` <span class="meta">· ${n}</span>` : ''}</span><b class="num ${cls}">${v}</b>`;
   let rows, profit, rule;
   if (!f.coin) {
@@ -3543,15 +3543,15 @@ function crySummary(coins, per) {
     rule = 'Real profit = Worth now + Got from selling − Spent buying';
     if (all) profit = { v: val + got - spent, base: spent };
   }
-  const pl = all && !missing && profit ? `<div class="cry-pl num" style="${cryCol(profit.v)}">${money(profit.v, true)}${f.coin || !profit.base ? '' : ` (${cryPct(profit.v, profit.base)})`} <span class="meta">Real profit</span></div>` : '';
+  const pl = all && !missing && profit ? `<div class="cry-pl num" style="${cryCol(profit.v)}">${money(profit.v, true)}${f.coin || !profit.base ? '' : ` (${cryPct(profit.v, profit.base)})`}</div><div class="meta">${rule}</div>` : '';
   return `<div class="card cry-sum">
     <div class="row-between"><p class="h2">${f.coin ? esc(f.coin) : 'Crypto'}${f.coin && px != null ? ` <span class="meta num">${cryPrice(px)}</span>` : ''}</p><button class="icon-btn" data-act="cry-refresh" aria-label="Refresh prices">${icon('refresh')}</button></div>
-    <div class="big num">${missing ? '—' : money(val)}</div>
-    <div class="meta num">Worth now${heldTxt ? ` · ${heldTxt}` : ''}${held.length && !missing ? ` · Today <span style="${cryCol(day)}">${money(day, true)} (${cryPct(day, val - day)})</span>` : ''}</div>
+    <div class="cry-big"><span class="big num">${missing ? '—' : money(val)}</span><span class="meta">Worth now</span></div>
+    ${held.length && !missing ? `<div class="meta num">Today <span style="${cryCol(day)}">${money(day, true)} (${cryPct(day, val - day)})</span></div>` : ''}
     ${pl}
     ${all ? '' : `<div class="cry-per"><span class="n">${esc(cryPerLabel())}</span><span class="meta">${ts.length} record${ts.length === 1 ? '' : 's'}</span></div>`}
     <div class="cry-flow">${rows}</div>
-    <div class="meta cry-rule">${all ? rule + ' · ' : ''}Commissions ${money(fees)}${at ? ` · Prices ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</div></div>`;
+    ${at ? `<div class="meta cry-rule">Prices ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>` : ''}</div>`;
 }
 function cryHoldings(coins) {
   const f = cryFilt(); const all = Object.values(coins).filter((c) => !f.coin || c.coin === f.coin);
@@ -3565,7 +3565,7 @@ function cryHoldings(coins) {
   };
   const rowOut = (c) => `<button class="tb-line cry-line" data-act="cry-coin" data-v="${esc(c.coin)}">${cryBadge(c.coin)}<span class="tb-main"><span class="tb-top"><span class="tb-due">${esc(c.coin)}</span><span class="tb-an">${c.n} trade${c.n === 1 ? '' : 's'}</span></span><span class="meta">Sold out</span></span>
     <span class="tb-r"><div class="num tb-amt2" style="${cryCol(c.sold - c.spent)}">${money(c.sold - c.spent, true)}</div><div class="meta">Profit</div></span></button>`;
-  return `<div class="card tb-list">${held.length ? `<div class="tb-gh"><span class="n">Holding</span><span class="meta">${held.length}</span></div>${held.map(row).join('')}` : ''}
+  return `<div class="card tb-list">${held.length ? `<div class="tb-gh"><span class="n">Now holding</span><span class="meta">${held.length}</span></div>${held.map(row).join('')}` : ''}
     ${out.length ? `<div class="tb-gh"><span class="n">Sold out</span><span class="meta">${out.length}</span></div>${out.map(rowOut).join('')}` : ''}
     ${!all.length ? '<div class="empty">No trades yet</div>' : ''}</div>`;
 }
@@ -3594,8 +3594,9 @@ function cryRecords(per) {
       <span class="meta num">${rw ? `Worth ${money(t.qty * t.price)} then` : `@ ${cryPrice(t.price)}`} · ${d}</span>${t.notes ? `<span class="meta tb-note">${esc(t.notes)}</span>` : ''}</span>
       <span class="tb-r"><div class="num tb-amt2">${rw ? 'Free' : `${buy ? '' : '+'}${money(buy ? r.cost ?? 0 : r.got ?? 0)}`}</div>${right}</span></button>`;
   };
+  const fees = list.reduce((n, t) => n + cryFee(t), 0); // the commissions on the records shown (coin and period picked above)
   const body = [...years.entries()].map(([y, ts]) => `<div class="tb-gh"><span class="n">${y}</span><span class="meta">${ts.length}</span></div>${ts.map(row).join('')}`).join('');
-  return `<div class="card tb-list">${body || '<div class="empty">No trades in this period</div>'}</div>`;
+  return `${list.length ? `<div class="meta cry-recsum num">${list.length} record${list.length === 1 ? '' : 's'} · Commissions paid ${money(fees)}</div>` : ''}<div class="card tb-list">${body || '<div class="empty">No trades in this period</div>'}</div>`;
 }
 // Tap a trade: principal, commission, total, and how it has done
 function sheetCryTrade(id) {
