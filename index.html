@@ -328,6 +328,11 @@ button.nw-brk-r > .ms { font-size: 16px; color: var(--sub); margin-left: -4px; }
 .cry-side { align-self: flex-start; margin-top: 4px; }
 .cry-total { padding: 0 4px 6px; font-size: 14px; }
 .cry-def { margin-bottom: 4px; }
+.cry-badge.sm { width: 22px; height: 22px; font-size: 7px; }
+.cry-filters .cry-dd { display: inline-flex; align-items: center; gap: 6px; padding-right: 8px; }
+.cry-filters .cry-dd .ms { font-size: 18px; color: var(--sub); }
+.cry-per { display: flex; align-items: baseline; gap: 8px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--line); }
+.cry-per .n { font-weight: 700; font-size: 15px; }
 .cry-form .input { min-width: 0; width: 100%; box-sizing: border-box; }
 /* Menu → Devices: every phone and browser signed in */
 .dev-row { align-items: center; padding: 10px 14px; }
@@ -895,8 +900,8 @@ const fns = getFunctions(fb);
 const call = (name) => httpsCallable(fns, name, { timeout: 540000 });
 
 const APP_NAME = 'Finance Track';
-const APP_VERSION = '28.2';
-const APP_BUILD = '202612081500'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
+const APP_VERSION = '28.3';
+const APP_BUILD = '202612081530'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
 const $ = (id) => document.getElementById(id);
 const S = {
   user: null, devices: {}, crypto: {}, cats: {}, accounts: {}, items: {}, labels: {}, filters: {}, rules: {}, txs: [], txById: {},
@@ -3461,29 +3466,60 @@ async function cryImport() {
 }
 
 // ---- page ----
-function cryBadge(c) { return `<span class="cry-badge" style="background:${cryColor(c)}">${esc(c.slice(0, 4))}</span>`; }
-function crySummary(coins) {
-  const held = Object.values(coins).filter(cryHeld);
+function cryBadge(c, sz = '') { return `<span class="cry-badge ${sz}" style="background:${cryColor(c)}">${esc(c.slice(0, 4))}</span>`; }
+// Filters: coin (All or one) and period (This year / All time / Custom). The period picks which trades are counted and listed;
+// what you hold now (value, holding P/L, today) is always as of today.
+function cryFilt() { return (S.cryF ||= { coin: '', per: 'all', from: '', to: '' }); }
+function cryRange() {
+  const f = cryFilt(); const y = new Date().getFullYear();
+  if (f.per === 'year') return [`${y}-01-01`, '9999-12-31'];
+  if (f.per === 'custom') return [f.from || '0000-01-01', f.to || '9999-12-31'];
+  return ['0000-01-01', '9999-12-31'];
+}
+function cryPerLabel() {
+  const f = cryFilt();
+  return f.per === 'year' ? 'This year' : f.per === 'custom' ? `${f.from ? mdy(f.from) : 'Start'} – ${f.to ? mdy(f.to) : 'Today'}` : 'All time';
+}
+function cryTrades() { const f = cryFilt(); const [a, b] = cryRange(); return cryList().filter((t) => (!f.coin || t.coin === f.coin) && t.date >= a && t.date <= b); }
+function cryFilters() {
+  const f = cryFilt();
+  return `<div class="chips cry-filters"><button class="chip cry-dd" data-act="cry-pick-coin">${f.coin ? `${cryBadge(f.coin, 'sm')}${esc(f.coin)}` : 'All coins'}${icon('expand_more')}</button>
+    <button class="chip cry-dd" data-act="cry-pick-per">${esc(cryPerLabel())}${icon('expand_more')}</button></div>`;
+}
+function crySummary(coins, per) {
+  const f = cryFilt(); const pick = Object.values(coins).filter((c) => !f.coin || c.coin === f.coin);
+  const held = pick.filter(cryHeld);
   const val = held.reduce((n, c) => n + c.held * (cryPx(c.coin) ?? 0), 0); const cost = held.reduce((n, c) => n + c.costLeft, 0);
   const day = held.reduce((n, c) => { const x = S.cryPx[c.coin]; return n + (x ? c.held * x.p * x.ch / (100 + x.ch) : 0); }, 0);
-  const real = Object.values(coins).reduce((n, c) => n + c.realized, 0); const fees = Object.values(coins).reduce((n, c) => n + c.fees, 0);
   const missing = held.some((c) => cryPx(c.coin) == null);
   const at = Math.max(0, ...held.map((c) => S.cryPx[c.coin]?.at || 0));
+  // the period: money in and out, and what the sells in it made (each sell against the buys it used up, from all time)
+  const ts = cryTrades(); let bought = 0, sold = 0, real = 0, fees = 0, gift = 0;
+  ts.forEach((t) => { const r = per[t.id] || {}; fees += cryFee(t); if (t.side === 'sell') { sold += r.got || 0; real += r.pl || 0; } else if (t.side === 'reward') gift += t.qty * t.price; else bought += r.cost || 0; });
+  const one = f.coin && coins[f.coin]; const px = f.coin ? cryPx(f.coin) : null;
+  const kv = (k, v, style = '') => `<div><span class="meta">${k}</span><span class="num" style="${style}">${v}</span></div>`;
   return `<div class="card cry-sum">
-    <div class="row-between"><p class="h2">Crypto</p><button class="icon-btn" data-act="cry-refresh" aria-label="Refresh prices">${icon('refresh')}</button></div>
+    <div class="row-between"><p class="h2">${f.coin ? esc(f.coin) : 'Crypto'}${f.coin && px != null ? ` <span class="meta num">${cryPrice(px)}</span>` : ''}</p><button class="icon-btn" data-act="cry-refresh" aria-label="Refresh prices">${icon('refresh')}</button></div>
     <div class="big num">${missing ? '—' : money(val)}</div>
-    <div class="inv-chg num" style="${missing ? 'color:var(--sub)' : cryCol(val - cost)}">${missing ? '—' : `${money(val - cost, true)} (${cryPct(val - cost, cost)})`} <span class="meta">Holding</span></div>
+    <div class="inv-chg num" style="${missing ? 'color:var(--sub)' : cryCol(val - cost)}">${missing ? '—' : `${money(val - cost, true)} (${cryPct(val - cost, cost)})`} <span class="meta">Holding now</span></div>
     <div class="cry-kv">
-      <div><span class="meta">Today</span><span class="num" style="${cryCol(day)}">${money(day, true)} (${cryPct(day, val - day)})</span></div>
-      <div><span class="meta">Cost basis</span><span class="num">${money(cost)}</span></div>
-      <div><span class="meta">Sold · Realized</span><span class="num" style="${cryCol(real)}">${money(real, true)}</span></div>
-      <div><span class="meta">All time</span><span class="num" style="${missing ? '' : cryCol(real + val - cost)}">${missing ? '—' : money(real + val - cost, true)}</span></div>
-      <div><span class="meta">Commissions</span><span class="num">${money(fees)}</span></div>
+      ${one && cryHeld(one) ? kv('Holding', `${cryQty(one.held)} ${esc(f.coin)}`) + kv('Avg cost', cryPrice(one.costLeft / one.held)) : ''}
+      ${kv('Today', held.length ? `${money(day, true)} (${cryPct(day, val - day)})` : '—', held.length ? cryCol(day) : '')}
+      ${kv('Cost basis', money(cost))}
     </div>
-    <div class="meta">${at ? `Prices ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Loading prices…'}</div></div>`;
+    <div class="cry-per"><span class="n">${esc(cryPerLabel())}</span><span class="meta">${ts.length} trade${ts.length === 1 ? '' : 's'}</span></div>
+    <div class="cry-kv">
+      ${kv('Bought', money(bought))}
+      ${kv('Sold', money(sold))}
+      ${kv('Realized', money(real, true), cryCol(real))}
+      ${kv('Commissions', money(fees))}
+      ${gift ? kv('Rewards', money(gift)) : ''}
+      ${f.per === 'all' && !missing ? kv('All time P/L', money(real + val - cost, true), cryCol(real + val - cost)) : ''}
+    </div>
+    <div class="meta">${at ? `Prices ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : held.length ? 'Loading prices…' : ''}</div></div>`;
 }
 function cryHoldings(coins) {
-  const all = Object.values(coins);
+  const f = cryFilt(); const all = Object.values(coins).filter((c) => !f.coin || c.coin === f.coin);
   const held = all.filter(cryHeld).sort((a, b) => b.held * (cryPx(b.coin) ?? 0) - a.held * (cryPx(a.coin) ?? 0));
   const out = all.filter((c) => !cryHeld(c)).sort((a, b) => b.realized - a.realized);
   const row = (c) => {
@@ -3498,11 +3534,12 @@ function cryHoldings(coins) {
     ${out.length ? `<div class="tb-gh"><span class="n">Sold out</span><span class="meta">${out.length}</span></div>${out.map(rowOut).join('')}` : ''}
     ${!all.length ? '<div class="empty">No trades yet</div>' : ''}</div>`;
 }
+// One trade in the list: what it came to with the commission in (cost, or what you got); tap for the breakdown
 function cryRecords(per) {
-  const f = S.cryCoin; const list = cryList().filter((t) => !f || t.coin === f).reverse();
+  const list = cryTrades().reverse();
   const years = new Map(); list.forEach((t) => { const y = t.date.slice(0, 4); if (!years.has(y)) years.set(y, []); years.get(y).push(t); });
   const row = (t) => {
-    const r = per[t.id] || {}; const fee = cryFee(t); const buy = t.side !== 'sell'; const rw = t.side === 'reward';
+    const r = per[t.id] || {}; const buy = t.side !== 'sell'; const rw = t.side === 'reward';
     const d = parseYmd(t.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     let right;
     if (buy) {
@@ -3510,12 +3547,53 @@ function cryRecords(per) {
       if (l && l.left > 1e-12 && p != null) { const c = l.cost * l.left / l.qty; const v = l.left * p; right = `<div class="meta num" style="${cryCol(v - c)}">${money(v - c, true)}${c ? ` (${cryPct(v - c, c)})` : ''}</div>`; }
       else right = `<div class="meta">${l && l.left <= 1e-12 ? 'Sold' : ''}</div>`;
     } else right = `<div class="meta num" style="${cryCol(r.pl || 0)}">${money(r.pl || 0, true)} (${cryPct(r.pl || 0, r.basis)})</div>`;
-    return `<button class="tb-line cry-line" data-act="cry-edit" data-id="${t.id}">${cryBadge(t.coin)}<span class="tb-main"><span class="tb-due num">${rw ? 'Reward' : buy ? 'Buy' : 'Sell'} ${cryQty(t.qty)} ${esc(t.coin)}</span>
-      <span class="meta num">${rw ? `Worth ${money(t.qty * t.price)} then` : `@ ${cryPrice(t.price)}`} · ${d}${t.time ? ' ' + esc(t.time) : ''}</span>${rw ? '' : `<span class="meta num">Commission ${money(fee)} (${+(+t.feePct || 0).toFixed(3)}%)</span>`}${t.notes ? `<span class="meta tb-note">${esc(t.notes)}</span>` : ''}</span>
+    return `<button class="tb-line cry-line" data-act="cry-trade" data-id="${t.id}">${cryBadge(t.coin)}<span class="tb-main"><span class="tb-due num">${rw ? 'Reward' : buy ? 'Buy' : 'Sell'} ${cryQty(t.qty)} ${esc(t.coin)}</span>
+      <span class="meta num">${rw ? `Worth ${money(t.qty * t.price)} then` : `@ ${cryPrice(t.price)}`} · ${d}</span>${t.notes ? `<span class="meta tb-note">${esc(t.notes)}</span>` : ''}</span>
       <span class="tb-r"><div class="num tb-amt2">${rw ? 'Free' : `${buy ? '' : '+'}${money(buy ? r.cost ?? 0 : r.got ?? 0)}`}</div>${right}</span></button>`;
   };
   const body = [...years.entries()].map(([y, ts]) => `<div class="tb-gh"><span class="n">${y}</span><span class="meta">${ts.length}</span></div>${ts.map(row).join('')}`).join('');
-  return `${f ? `<div class="chips"><button class="chip" data-act="cry-coin" data-v="" aria-pressed="true">${esc(f)} ${icon('close')}</button></div>` : ''}<div class="card tb-list">${body || '<div class="empty">No trades yet</div>'}</div>`;
+  return `<div class="card tb-list">${body || '<div class="empty">No trades in this period</div>'}</div>`;
+}
+// Tap a trade: principal, commission, total, and how it has done
+function sheetCryTrade(id) {
+  const t = S.crypto[id]; if (!t) return;
+  const { per } = cryCalc(); const r = per[id] || {}; const fee = cryFee(t); const sell = t.side === 'sell'; const rw = t.side === 'reward';
+  const base = t.qty * t.price; const p = cryPx(t.coin);
+  const kv = (k, v) => `<div class="set-item"><span class="n">${k}</span><span class="v num">${v}</span></div>`;
+  const when = `${parseYmd(t.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}${t.time ? ' · ' + esc(t.time) : ''}`;
+  let now = '';
+  if (sell) now = kv('Cost of these coins', money(r.basis || 0)) + kv('Made on this sell', `<b style="${cryCol(r.pl || 0)}">${money(r.pl || 0, true)} (${cryPct(r.pl || 0, r.basis)})</b>`);
+  else if (r.lot) {
+    const l = r.lot; const c = l.cost * l.left / l.qty;
+    now = l.left <= 1e-12 ? kv('Now', 'All sold')
+      : kv(l.left < l.qty ? `Worth now · ${cryQty(l.left)} left` : 'Worth now', p != null ? money(l.left * p) : '—')
+        + (p != null ? kv('Profit / loss', `<b style="${cryCol(l.left * p - c)}">${money(l.left * p - c, true)}${c ? ` (${cryPct(l.left * p - c, c)})` : ''}</b>`) : '');
+  }
+  openSheet(`<h3>${rw ? 'Reward' : sell ? 'Sell' : 'Buy'} ${esc(t.coin)}</h3>
+    <div class="tb-hero"><b class="num">${rw ? 'Free' : money(sell ? base - fee : base + fee)}</b><span class="meta">${rw ? '' : sell ? 'You got' : 'Total cost'}</span></div>
+    <div class="set-list">
+      ${kv('Date', when)}
+      ${kv('Quantity', `${cryQty(t.qty)} ${esc(t.coin)}`)}
+      ${kv(rw ? 'Price then' : 'Price per coin', cryPrice(t.price))}
+      ${rw ? kv('Worth then', money(base)) : kv(sell ? 'Sold for' : 'Principal', money(base)) + kv('Commission', `${+(+t.feePct || 0).toFixed(3)}% · ${money(fee)}`) + kv(sell ? 'You got' : 'Total cost', `<b>${money(sell ? base - fee : base + fee)}</b>`)}
+      ${!rw && !sell ? kv('Per coin with commission', cryPrice((base + fee) / t.qty)) : ''}
+      ${now}
+      ${t.notes ? `<div class="set-item tb-kv-notes"><span class="n">Notes<span class="tb-notes-full">${esc(t.notes)}</span></span></div>` : ''}
+    </div>
+    <button class="pill-btn wide" data-act="cry-edit" data-id="${id}">${icon('edit')}Edit</button>`, { short: true });
+}
+function sheetCryCoin() {
+  const f = cryFilt(); const coins = [...new Set(cryList().map((t) => t.coin))].sort();
+  const opt = (v, label, ic) => `<button class="set-item opt-row" data-act="cry-coin-set" data-v="${esc(v)}" aria-pressed="${f.coin === v}">${ic}<span class="n">${label}</span>${f.coin === v ? '<span class="ms check-ico" aria-hidden="true">check</span>' : ''}</button>`;
+  openSheet(`<h3>Coin</h3><div class="set-list">${opt('', 'All coins', glyph('apps', '#3478F6'))}${coins.map((c) => opt(c, esc(c), cryBadge(c, 'sm'))).join('')}</div>`, { short: true });
+}
+function sheetCryPer() {
+  const f = cryFilt();
+  const opt = (v, label, ic) => `<button class="set-item opt-row" data-act="cry-per-set" data-v="${v}" aria-pressed="${f.per === v}">${glyph(ic, '#3478F6')}<span class="n">${label}</span>${f.per === v ? '<span class="ms check-ico" aria-hidden="true">check</span>' : ''}</button>`;
+  openSheet(`<h3>Period</h3><div class="set-list">${opt('year', 'This year', 'today')}${opt('all', 'All time', 'all_inclusive')}${opt('custom', 'Custom', 'date_range')}</div>
+    <div class="tb-form cry-form"><div class="field"><label for="cy-from">From</label><input class="input" type="date" id="cy-from" value="${esc(f.from || '')}"></div>
+    <div class="field"><label for="cy-to">To</label><input class="input" type="date" id="cy-to" value="${esc(f.to || '')}"></div></div>
+    ${saveBar('cry-per-custom', 'Show custom dates')}`, { short: true });
 }
 function viewCrypto() {
   if (!S.cryLoaded) return `<div class="page"><div class="empty">Loading…</div></div>`;
@@ -3523,14 +3601,16 @@ function viewCrypto() {
   const short = Object.values(coins).filter((c) => c.short > 0);
   const warn = short.length ? `<div class="banner">${icon('error')}<div><div class="t">More sold than bought</div><div class="meta">${short.map((c) => `${esc(c.coin)} ${cryQty(c.short)}`).join(' · ')}. An older buy is missing.</div></div></div>` : '';
   const newBtn = `<button class="pill-btn small" data-act="cry-new">${icon('add')}New</button>`;
+  const nT = cryTrades().length;
   if (WIDE.matches) {
     return `<div class="page dash-page dash-cols">
-      <div class="dash-col">${warn}${cryImportBox()}${crySummary(coins)}${cryHoldings(coins)}</div>
-      <div class="dash-col"><div class="row-between tb-colhead"><span class="chip" aria-pressed="true">Trades ${cryList().length}</span>${newBtn}</div>${cryRecords(per)}</div></div>`;
+      <div class="dash-col">${warn}${cryImportBox()}${cryFilters()}${crySummary(coins, per)}${cryHoldings(coins)}</div>
+      <div class="dash-col"><div class="row-between tb-colhead"><span class="chip" aria-pressed="true">Trades ${nT}</span>${newBtn}</div>${cryRecords(per)}</div></div>`;
   }
   const tab = S.cryTab === 'trades' ? 'trades' : 'hold';
-  return `<div class="page">${warn}${cryImportBox()}${crySummary(coins)}
-    <div class="row-between"><div class="chips"><button class="chip" data-act="cry-tab" data-v="hold" aria-pressed="${tab === 'hold'}">Holdings ${Object.values(coins).filter(cryHeld).length}</button><button class="chip" data-act="cry-tab" data-v="trades" aria-pressed="${tab === 'trades'}">Trades ${cryList().length}</button></div>${newBtn}</div>
+  const f = cryFilt(); const nH = Object.values(coins).filter((c) => (!f.coin || c.coin === f.coin) && cryHeld(c)).length;
+  return `<div class="page">${warn}${cryImportBox()}${cryFilters()}${crySummary(coins, per)}
+    <div class="row-between"><div class="chips"><button class="chip" data-act="cry-tab" data-v="hold" aria-pressed="${tab === 'hold'}">Holdings ${nH}</button><button class="chip" data-act="cry-tab" data-v="trades" aria-pressed="${tab === 'trades'}">Trades ${nT}</button></div>${newBtn}</div>
     ${tab === 'hold' ? cryHoldings(coins) : cryRecords(per)}</div>`;
 }
 // ---- new / edit a trade ----
@@ -3538,7 +3618,7 @@ function cryDefFee(side) { const m = S.meta?.crypto || {}; return m[side + 'Fee'
 function sheetCryEdit(id) {
   const t = id ? S.crypto[id] : null;
   const d = S.cryDraft && S.cryDraft.id === (id || null) ? S.cryDraft
-    : (S.cryDraft = t ? { ...t, def: false } : { id: null, side: 'buy', coin: S.cryCoin || localStorage.getItem('cryLast') || 'SOL', date: ymd(new Date()), time: '', qty: '', price: '', feePct: cryDefFee('buy'), notes: '', def: false });
+    : (S.cryDraft = t ? { ...t, def: false } : { id: null, side: 'buy', coin: cryFilt().coin || localStorage.getItem('cryLast') || 'SOL', date: ymd(new Date()), time: '', qty: '', price: '', feePct: cryDefFee('buy'), notes: '', def: false });
   const q = num(d.qty) || 0; const p = num(d.price) || 0; const fp = d.feePct === '' ? 0 : +d.feePct || 0;
   const fee = t && typeof t.fee === 'number' && +d.feePct === +t.feePct ? t.fee : q * p * fp / 100; // imported: Binance's own $ until you change the %
   const coins = [...new Set([...cryList().map((x) => x.coin), ...Object.keys(CRY_IDS)])];
@@ -4917,9 +4997,15 @@ document.addEventListener('click', async (e) => {
       case 'drawer': openDrawer(); break;
       case 'pay-fold': S.payOpen = !S.payOpen; render(); break;
       case 'cry-tab': S.cryTab = el.dataset.v; render(); break;
-      case 'cry-coin': S.cryCoin = el.dataset.v || null; if (S.cryCoin) S.cryTab = 'trades'; render(); break;
+      case 'cry-coin': cryFilt().coin = el.dataset.v || ''; S.cryTab = 'trades'; render(); break;
+      case 'cry-pick-coin': sheetCryCoin(); break;
+      case 'cry-pick-per': sheetCryPer(); break;
+      case 'cry-coin-set': cryFilt().coin = el.dataset.v || ''; closeSheet(); render(); break;
+      case 'cry-per-set': if (el.dataset.v === 'custom') { $('cy-from')?.focus(); break; } cryFilt().per = el.dataset.v; closeSheet(); render(); break;
+      case 'cry-per-custom': { const a = $('cy-from').value; const b = $('cy-to').value; if (!a && !b) { toast('Pick a from or to date'); break; } if (a && b && a > b) { toast('From is after To'); break; } Object.assign(cryFilt(), { per: 'custom', from: a, to: b }); closeSheet(); render(); break; }
+      case 'cry-trade': sheetCryTrade(id); break;
       case 'cry-new': S.cryDraft = null; sheetCryEdit(null); break;
-      case 'cry-edit': S.cryDraft = null; sheetCryEdit(id); break;
+      case 'cry-edit': S.cryDraft = null; sheetCryEdit(id); if (id) S.sheetBack = () => { S.cryDraft = null; sheetCryTrade(id); }; break;
       case 'cry-side': cryCapture(); S.cryDraft.side = el.dataset.v; if (!S.cryDraft.id && el.dataset.v !== 'reward') S.cryDraft.feePct = cryDefFee(el.dataset.v); sheetCryEdit(S.cryDraft.id); break;
       case 'cry-save': await crySave(); break;
       case 'cry-import': el.disabled = true; await cryImport(); break;
