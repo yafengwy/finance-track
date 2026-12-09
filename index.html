@@ -917,8 +917,8 @@ const fns = getFunctions(fb);
 const call = (name) => httpsCallable(fns, name, { timeout: 540000 });
 
 const APP_NAME = 'Finance Track';
-const APP_VERSION = '28.8';
-const APP_BUILD = '202612081815'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
+const APP_VERSION = '28.9';
+const APP_BUILD = '202612081955'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
 const $ = (id) => document.getElementById(id);
 const S = {
   user: null, devices: {}, crypto: {}, cats: {}, accounts: {}, items: {}, labels: {}, filters: {}, rules: {}, txs: [], txById: {},
@@ -1659,14 +1659,14 @@ function netWorthCard(accs, part) {
   const groups = { per: {}, biz: {} };
   accs.forEach((a) => {
     const b = accountBalance(a); const g = groups[isBusiness(a) ? 'biz' : 'per'];
-    const k = isInvest(a) ? 'invest' : a.type === 'credit' ? 'credit' : a.type === 'loan' ? 'loan' : 'cash';
+    const k = a.crypto ? 'crypto' : isInvest(a) ? 'invest' : a.type === 'credit' ? 'credit' : a.type === 'loan' ? 'loan' : 'cash';
     (g[k] ||= { sum: 0, list: [] }); g[k].sum += b; g[k].list.push({ a, b });
   });
   const tot = (g) => Object.values(g).reduce((n, x) => n + x.sum, 0);
   const open = S.nwOpen ||= new Set();
   const col = (v) => `color:var(${v < 0 ? '--exp' : '--text'})`;
-  const LABELS = { cash: 'Cash', credit: 'Credit cards', loan: 'Loans', invest: 'Investments' };
-  const ICONS = { cash: 'account_balance', credit: 'credit_card', loan: 'request_quote', invest: 'bar_chart' }; // same icon in Personal and Business
+  const LABELS = { cash: 'Cash', credit: 'Credit cards', loan: 'Loans', invest: 'Investments', crypto: 'Crypto' };
+  const ICONS = { cash: 'account_balance', credit: 'credit_card', loan: 'request_quote', invest: 'bar_chart', crypto: 'currency_bitcoin' }; // same icon in Personal and Business
   const row = (gk, k) => {
     const x = groups[gk][k] || { sum: 0, list: [] }; const id = `${gk}-${k}`; const on = open.has(id);
     // Grouped by bank (bank name + subtotal in the larger type); $0 accounts folded into one line
@@ -1691,11 +1691,11 @@ function netWorthCard(accs, part) {
   const section = (gk, title, keys) => `<div class="nw-sec"><span>${title}</span><span class="num" style="${col(tot(groups[gk]))}">${money(tot(groups[gk]))}</span></div>
     ${keys.filter((k) => ['cash', 'credit'].includes(k) || groups[gk][k]).map((k) => row(gk, k)).join('')}`;
   const hasBiz = Object.keys(groups.biz).length > 0;
-  if (part === 'biz') return hasBiz ? `<div class="card nw-card">${section('biz', 'Business', ['cash', 'credit', 'loan', 'invest'])}</div>` : '';
-  if (part === 'per' && hasBiz) return `<div class="card nw-card"><p class="h2">Net Worth</p><div class="nw-total num">${money(tot(groups.per) + tot(groups.biz))}</div><div class="meta" style="margin-top:-6px">${lastSyncText()}</div>${section('per', 'Personal', ['cash', 'credit', 'loan', 'invest'])}</div>`;
+  if (part === 'biz') return hasBiz ? `<div class="card nw-card">${section('biz', 'Business', ['cash', 'credit', 'loan', 'invest', 'crypto'])}</div>` : '';
+  if (part === 'per' && hasBiz) return `<div class="card nw-card"><p class="h2">Net Worth</p><div class="nw-total num">${money(tot(groups.per) + tot(groups.biz))}</div><div class="meta" style="margin-top:-6px">${lastSyncText()}</div>${section('per', 'Personal', ['cash', 'credit', 'loan', 'invest', 'crypto'])}</div>`;
   return `<div class="card nw-card"><p class="h2">Net Worth</p><div class="nw-total num">${money(tot(groups.per) + tot(groups.biz))}</div><div class="meta" style="margin-top:-6px">${lastSyncText()}</div>
-    ${hasBiz ? section('per', 'Personal', ['cash', 'credit', 'loan', 'invest']) + section('biz', 'Business', ['cash', 'credit', 'loan', 'invest'])
-      : ['cash', 'credit', 'loan', 'invest'].filter((k) => ['cash', 'credit', 'invest'].includes(k) || groups.per[k]).map((k) => row('per', k)).join('')}</div>`;
+    ${hasBiz ? section('per', 'Personal', ['cash', 'credit', 'loan', 'invest', 'crypto']) + section('biz', 'Business', ['cash', 'credit', 'loan', 'invest', 'crypto'])
+      : ['cash', 'credit', 'loan', 'invest', 'crypto'].filter((k) => ['cash', 'credit', 'invest'].includes(k) || groups.per[k]).map((k) => row('per', k)).join('')}</div>`;
 }
 function viewAccounts() {
   const accs = Object.values(S.accounts).filter((a) => !a.hidden).sort((a, b) => (a.order ?? 99) - (b.order ?? 99) || ((a.itemId || '') + a.name).localeCompare((b.itemId || '') + b.name));
@@ -2643,8 +2643,8 @@ function cardInvest() {
 // Scrubbing the chart: a dashed line and the date's balance and change from the start
 // Under the Net Worth chart: change from the previous point by group (Cash, Investments, Credit cards, Loans — same grouping as the Net Worth card);
 // tap a group to see its accounts, biggest change first
-const NW_GROUPS = [['cash', 'Cash', 'account_balance'], ['invest', 'Investments', 'bar_chart'], ['credit', 'Credit cards', 'credit_card'], ['loan', 'Loans', 'request_quote']];
-function nwGroupOf(a) { return isInvest(a) ? 'invest' : a.type === 'credit' ? 'credit' : a.type === 'loan' ? 'loan' : 'cash'; }
+const NW_GROUPS = [['cash', 'Cash', 'account_balance'], ['invest', 'Investments', 'bar_chart'], ['crypto', 'Crypto', 'currency_bitcoin'], ['credit', 'Credit cards', 'credit_card'], ['loan', 'Loans', 'request_quote']];
+function nwGroupOf(a) { return a.crypto ? 'crypto' : isInvest(a) ? 'invest' : a.type === 'credit' ? 'credit' : a.type === 'loan' ? 'loan' : 'cash'; }
 // Tapping an account under the chart: its records between the two points (after the earlier one, up to the tapped one), largest first.
 // Bank and card accounts: the records their balance change is made of (posted, from the bank). Investment accounts: only records you added (their balance comes from readings).
 function nwAccRecords(id) {
@@ -2659,7 +2659,7 @@ function nwBreakdown(p, base) {
   const box = $('nw-brk'); if (!box) return;
   if (!p || !base || !p.acc || !base.acc) { box.innerHTML = ''; S.nwBrkLast = null; return; }
   S.nwBrkLast = [p, base]; const open = (S.nwBrkOpen ||= new Set());
-  const rows = Object.keys(p.acc).map((id) => ({ a: S.accounts[id], d: p.acc[id] - (base.acc[id] || 0) })).filter((x) => x.a);
+  const rows = Object.keys(p.acc).map((id) => ({ a: id === 'crypto' ? cryAccount() : S.accounts[id], d: p.acc[id] - (base.acc[id] || 0) })).filter((x) => x.a);
   const md = (x) => esc(parseYmd(x).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
   const col = (d) => (Math.abs(d) < 0.005 ? 'var(--sub)' : d > 0 ? 'var(--good)' : 'var(--bad)');
   const html = NW_GROUPS.map(([g, label, ic]) => {
@@ -2667,7 +2667,7 @@ function nwBreakdown(p, base) {
     const sum = list.reduce((n, x) => n + x.d, 0); const on = open.has(g);
     const moved = list.filter((x) => Math.abs(x.d) >= 0.005).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
     return `<button class="nw-brk-g" data-act="nw-brk-fold" data-g="${g}" aria-expanded="${on}">${icon(ic)}<span class="n">${label} <span class="meta">${list.length}</span>${icon(on ? 'expand_less' : 'expand_more')}</span><span class="num" style="color:${col(sum)}">${money(sum, true)}</span></button>`
-      + (on ? `<div class="nw-brk-list">${moved.map((x) => `<button class="nw-brk-r" data-act="nw-brk-acc" data-id="${x.a.id}"><span class="nw-st" style="background:${esc(accColor(x.a))}"></span><span class="n">${esc(accName(x.a))}${x.a.mask ? ` <span class="meta">··${esc(x.a.mask)}</span>` : ''}</span><span class="num" style="color:${col(x.d)}">${money(x.d, true)}</span>${icon('chevron_right')}</button>`).join('') || '<div class="nw-brk-r meta">No change</div>'}</div>` : '');
+      + (on ? `<div class="nw-brk-list">${moved.map((x) => `<button class="nw-brk-r" data-act="${x.a.crypto ? 'go-crypto' : 'nw-brk-acc'}" data-id="${x.a.id}"><span class="nw-st" style="background:${esc(accColor(x.a))}"></span><span class="n">${esc(accName(x.a))}${x.a.mask ? ` <span class="meta">··${esc(x.a.mask)}</span>` : ''}</span><span class="num" style="color:${col(x.d)}">${money(x.d, true)}</span>${icon('chevron_right')}</button>`).join('') || '<div class="nw-brk-r meta">No change</div>'}</div>` : '');
   }).join('');
   box.innerHTML = `<div class="nw-brk-h meta">${md(base.d)} → ${md(p.d)}</div>${html}`;
 }
