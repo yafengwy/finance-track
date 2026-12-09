@@ -342,8 +342,11 @@ button.nw-brk-r > .ms { font-size: 16px; color: var(--sub); margin-left: -4px; }
 .cry-recsum { padding: 0 4px; margin: -4px 0 -4px; }
 .cry-side { flex-wrap: wrap; }
 .cry-side button { padding: 0 11px; }
-.cry-filters { margin: -10px 0 -6px; } /* closer to the header above (6px) and the card below (8px) */
-.cry-sum > .row-between:first-child { margin: -8px 0 -6px; } /* the refresh button's height no longer pushes "Crypto" down from the card's top */
+.cry-filters { margin: -14px 0 -6px; flex: none; } /* close under the header (2px) and to the card below (8px) */
+.dash-col > .cry-filters { margin-top: 0; } /* sideways: the column scrolls, nothing to pull up under */
+.cry-flow .cry-cnt { padding: 0; border: 0; background: none; font: inherit; color: var(--sub); text-decoration: underline dotted; text-underline-offset: 3px; }
+.cry-sum > .row-between:first-child { margin: -12px 0 -4px; } /* "Crypto" sits near the card's top edge */
+.cry-sum > .row-between:first-child .icon-btn { margin: -8px -6px -8px 0; } /* the refresh button doesn't make that row taller */
 .cry-per { display: flex; align-items: baseline; gap: 8px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--line); }
 .cry-per .n { font-weight: 700; font-size: 15px; }
 .cry-form .input { min-width: 0; width: 100%; box-sizing: border-box; }
@@ -913,8 +916,8 @@ const fns = getFunctions(fb);
 const call = (name) => httpsCallable(fns, name, { timeout: 540000 });
 
 const APP_NAME = 'Finance Track';
-const APP_VERSION = '28.6';
-const APP_BUILD = '202612081500'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
+const APP_VERSION = '28.7';
+const APP_BUILD = '202612081735'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
 const $ = (id) => document.getElementById(id);
 const S = {
   user: null, devices: {}, crypto: {}, cats: {}, accounts: {}, items: {}, labels: {}, filters: {}, rules: {}, txs: [], txById: {},
@@ -3525,12 +3528,12 @@ function crySummary(coins, per) {
   const ts = cryTrades(); const cnt = (side) => ts.filter((t) => t.side === side).length;
   const sum = (side, fn) => ts.filter((t) => t.side === side).reduce((n, t) => n + fn(t), 0);
   const px = f.coin ? cryPx(f.coin) : null;
-  const line = (k, n, v, cls = '') => `<span class="${cls}">${k}${n != null ? ` <span class="meta">· ${n}</span>` : ''}</span><b class="num ${cls}">${v}</b>`;
+  const line = (k, n, v, cls = '', act = '') => `<span class="${cls}">${k}${n != null ? ` <span class="meta">· ${act && cnt(act) ? `<button class="cry-cnt meta" data-act="cry-flowlist" data-v="${act}">${n}</button>` : n}</span>` : ''}</span><b class="num ${cls}">${v}</b>`;
   let rows, profit, rule;
   if (!f.coin) {
     const inn = sum('deposit', (t) => t.qty); const out = sum('withdraw', (t) => t.qty);
     profit = val + out - inn;
-    rows = line('Put in', `${cnt('deposit')} deposit${cnt('deposit') === 1 ? '' : 's'}`, money(inn)) + line('Took out', `${cnt('withdraw')} withdrawal${cnt('withdraw') === 1 ? '' : 's'}`, money(out))
+    rows = line('Put in', `${cnt('deposit')} deposit${cnt('deposit') === 1 ? '' : 's'}`, money(inn), '', 'deposit') + line('Took out', `${cnt('withdraw')} withdrawal${cnt('withdraw') === 1 ? '' : 's'}`, money(out), '', 'withdraw')
       + (all ? line('Your own money still in', null, money(inn - out), 'cry-eq')
         : line('Spent buying', `${cnt('buy')} buy${cnt('buy') === 1 ? '' : 's'}`, money(sum('buy', (t) => (per[t.id] || {}).cost || 0)), 'cry-eq')
           + line('Got from selling', `${cnt('sell')} sell${cnt('sell') === 1 ? '' : 's'}`, money(sum('sell', (t) => (per[t.id] || {}).got || 0)))); // a period: the trades in it too
@@ -3634,6 +3637,12 @@ function sheetCryTrade(id) {
       ${t.notes ? `<div class="set-item tb-kv-notes"><span class="n">Notes<span class="tb-notes-full">${esc(t.notes)}</span></span></div>` : ''}
     </div>
     <button class="pill-btn wide" data-act="cry-edit" data-id="${id}">${icon('edit')}Edit</button>`, { short: true });
+}
+// Tap "4 deposits" / "3 withdrawals": each one, newest first (in the period picked)
+function sheetCryFlow(side) {
+  const list = cryTrades().filter((t) => t.side === side).reverse(); const out = side === 'withdraw';
+  const rows = list.map((t) => `<button class="set-item" data-act="cry-trade" data-id="${t.id}" data-from="${side}"><span class="n">${parseYmd(t.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}<div class="meta">${esc(t.notes || (out ? 'Out of Binance' : 'Into Binance'))}${/^USD.$/.test(t.coin) ? ` · ${esc(t.coin)}` : ''}</div></span><span class="v num">${out ? '−' : '+'}${money(t.qty)}</span>${icon('chevron_right')}</button>`).join('');
+  openSheet(`<h3>${out ? 'Took out' : 'Put in'}</h3><div class="tb-hero"><b class="num">${money(list.reduce((n, t) => n + t.qty, 0))}</b><span class="meta">${list.length} ${out ? 'withdrawal' : 'deposit'}${list.length === 1 ? '' : 's'}</span></div><div class="set-list">${rows}</div>`, { short: true });
 }
 function sheetCryCoin() {
   const f = cryFilt(); const coins = cryCoinsAll().sort();
@@ -5068,7 +5077,8 @@ document.addEventListener('click', async (e) => {
       case 'cry-coin-set': cryFilt().coin = el.dataset.v || ''; closeSheet(); render(); break;
       case 'cry-per-set': if (el.dataset.v === 'custom') { $('cy-from')?.focus(); break; } cryFilt().per = el.dataset.v; closeSheet(); render(); break;
       case 'cry-per-custom': { const a = $('cy-from').value; const b = $('cy-to').value; if (!a && !b) { toast('Pick a from or to date'); break; } if (a && b && a > b) { toast('From is after To'); break; } Object.assign(cryFilt(), { per: 'custom', from: a, to: b }); closeSheet(); render(); break; }
-      case 'cry-trade': sheetCryTrade(id); break;
+      case 'cry-trade': { const from = el.dataset.from; sheetCryTrade(id); if (from) S.sheetBack = () => sheetCryFlow(from); break; } // opened from the deposits / withdrawals list: back goes there
+      case 'cry-flowlist': sheetCryFlow(el.dataset.v); break;
       case 'cry-new': S.cryDraft = null; sheetCryEdit(null); break;
       case 'cry-edit': S.cryDraft = null; sheetCryEdit(id); if (id) S.sheetBack = () => { S.cryDraft = null; sheetCryTrade(id); }; break;
       case 'cry-side': cryCapture(); { const was = S.cryDraft.side; S.cryDraft.side = el.dataset.v; if (CRY_CASH.has(was) !== CRY_CASH.has(el.dataset.v)) { S.cryDraft.qty = ''; S.cryDraft.coin = CRY_CASH.has(el.dataset.v) ? 'USD' : (cryFilt().coin || localStorage.getItem('cryLast') || 'SOL'); } }
