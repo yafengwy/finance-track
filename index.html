@@ -339,6 +339,7 @@ button.nw-brk-r > .ms { font-size: 16px; color: var(--sub); margin-left: -4px; }
 .cry-flow .cry-eq { padding-top: 8px; border-top: 1px solid var(--line); }
 .cry-rule { margin-top: 10px; line-height: 1.4; }
 .cry-big { display: flex; align-items: baseline; gap: 8px; }
+.cry-btns { display: inline-flex; gap: 8px; flex: none; }
 .cry-recsum { padding: 0 4px; margin: -4px 0 -4px; }
 .cry-side { flex-wrap: wrap; }
 .cry-side button { padding: 0 11px; }
@@ -916,8 +917,8 @@ const fns = getFunctions(fb);
 const call = (name) => httpsCallable(fns, name, { timeout: 540000 });
 
 const APP_NAME = 'Finance Track';
-const APP_VERSION = '28.7';
-const APP_BUILD = '202612081735'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
+const APP_VERSION = '28.8';
+const APP_BUILD = '202612081815'; // changes with every file sent, so a fix kept under the same version number still shows up as an update
 const $ = (id) => document.getElementById(id);
 const S = {
   user: null, devices: {}, crypto: {}, cats: {}, accounts: {}, items: {}, labels: {}, filters: {}, rules: {}, txs: [], txById: {},
@@ -3644,6 +3645,23 @@ function sheetCryFlow(side) {
   const rows = list.map((t) => `<button class="set-item" data-act="cry-trade" data-id="${t.id}" data-from="${side}"><span class="n">${parseYmd(t.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}<div class="meta">${esc(t.notes || (out ? 'Out of Binance' : 'Into Binance'))}${/^USD.$/.test(t.coin) ? ` · ${esc(t.coin)}` : ''}</div></span><span class="v num">${out ? '−' : '+'}${money(t.qty)}</span>${icon('chevron_right')}</button>`).join('');
   openSheet(`<h3>${out ? 'Took out' : 'Put in'}</h3><div class="tb-hero"><b class="num">${money(list.reduce((n, t) => n + t.qty, 0))}</b><span class="meta">${list.length} ${out ? 'withdrawal' : 'deposit'}${list.length === 1 ? '' : 's'}</span></div><div class="set-list">${rows}</div>`, { short: true });
 }
+// Export: every record (all coins, all time) as a spreadsheet Excel opens, to compare with a newer Binance export
+function cryExport() {
+  const q = (v) => { const x = String(v ?? ''); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+  const n = (v, d = 2) => (v == null || v === '' ? '' : (+v).toFixed(d));
+  const head = ['Date', 'Time', 'Type', 'Coin', 'Quantity', 'Price (USD)', 'Principal (USD)', 'Commission %', 'Commission (USD)', 'Total (USD)', 'Notes', 'Binance ID'];
+  const rows = cryList().map((t) => {
+    const [kind] = CRY_KIND[t.side] || CRY_KIND.buy; const cash = CRY_CASH.has(t.side); const base = t.qty * t.price; const fee = cryFee(t);
+    const total = cash ? t.qty : t.side === 'reward' ? 0 : t.side === 'sell' ? base - fee : base + fee;
+    return [t.date, t.time || '', kind, t.coin, cash ? n(t.qty) : +(+t.qty).toFixed(8), cash ? '' : +(+t.price).toPrecision(10), cash ? '' : n(base), cash || t.side === 'reward' ? '' : +(+t.feePct || 0).toFixed(4), cash ? n(t.fee || 0) : n(fee, 4), n(total), t.notes || '', t.bid || ''];
+  });
+  const csv = '\ufeff' + [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n'); // the mark at the start makes Excel read it as UTF-8
+  const name = `Finance Track Crypto ${ymd(new Date())}.csv`;
+  const file = new File([csv], name, { type: 'text/csv' });
+  if (navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file], title: name }).catch(() => {}); return; } // phone: Save to Files, AirDrop, Mail…
+  const url = URL.createObjectURL(file); const a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
 function sheetCryCoin() {
   const f = cryFilt(); const coins = cryCoinsAll().sort();
   const opt = (v, label, ic) => `<button class="set-item opt-row" data-act="cry-coin-set" data-v="${esc(v)}" aria-pressed="${f.coin === v}">${ic}<span class="n">${label}</span>${f.coin === v ? '<span class="ms check-ico" aria-hidden="true">check</span>' : ''}</button>`;
@@ -3662,7 +3680,7 @@ function viewCrypto() {
   cryPrices(); const { coins, per } = cryCalc();
   const short = Object.values(coins).filter((c) => c.short > 0);
   const warn = short.length ? `<div class="banner">${icon('error')}<div><div class="t">More sold than bought</div><div class="meta">${short.map((c) => `${esc(c.coin)} ${cryQty(c.short)}`).join(' · ')}. An older buy is missing.</div></div></div>` : '';
-  const newBtn = `<button class="pill-btn small" data-act="cry-new">${icon('add')}New</button>`;
+  const newBtn = `<span class="cry-btns"><button class="pill-btn small" data-act="cry-export" aria-label="Export all records">${icon('ios_share')}Export</button><button class="pill-btn small" data-act="cry-new">${icon('add')}New</button></span>`;
   const nT = cryTrades().length;
   if (WIDE.matches) {
     return `<div class="page dash-page dash-cols">
@@ -5079,6 +5097,7 @@ document.addEventListener('click', async (e) => {
       case 'cry-per-custom': { const a = $('cy-from').value; const b = $('cy-to').value; if (!a && !b) { toast('Pick a from or to date'); break; } if (a && b && a > b) { toast('From is after To'); break; } Object.assign(cryFilt(), { per: 'custom', from: a, to: b }); closeSheet(); render(); break; }
       case 'cry-trade': { const from = el.dataset.from; sheetCryTrade(id); if (from) S.sheetBack = () => sheetCryFlow(from); break; } // opened from the deposits / withdrawals list: back goes there
       case 'cry-flowlist': sheetCryFlow(el.dataset.v); break;
+      case 'cry-export': cryExport(); break;
       case 'cry-new': S.cryDraft = null; sheetCryEdit(null); break;
       case 'cry-edit': S.cryDraft = null; sheetCryEdit(id); if (id) S.sheetBack = () => { S.cryDraft = null; sheetCryTrade(id); }; break;
       case 'cry-side': cryCapture(); { const was = S.cryDraft.side; S.cryDraft.side = el.dataset.v; if (CRY_CASH.has(was) !== CRY_CASH.has(el.dataset.v)) { S.cryDraft.qty = ''; S.cryDraft.coin = CRY_CASH.has(el.dataset.v) ? 'USD' : (cryFilt().coin || localStorage.getItem('cryLast') || 'SOL'); } }
